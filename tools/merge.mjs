@@ -21,6 +21,17 @@ for (const p of posts) {
   const entry = cur || { id: p.id, date: '', text: '', img: '' };
   if (!cur) { entry.date = p.publishedAt || p.date || ''; entry.text = p.text || ''; added++; }
   else if (!cur.title && p.text) entry.text = p.text; // raw entries follow LinkedIn edits
+  // No image link from Make: read it from LinkedIn's official embed page of this public post,
+  // keeping only the picture whose key matches the post's media id (urn:li:image:KEY).
+  if (!entry.img && !p.imgUrl && p.mediaId) {
+    const key = String(p.mediaId).split(':').pop();
+    try {
+      const r = await fetch('https://www.linkedin.com/embed/feed/update/' + p.id, { headers: { 'user-agent': 'Mozilla/5.0 (dorey-actus)' } });
+      const html = r.ok ? await r.text() : '';
+      const m = html.replace(/&amp;/g, '&').match(new RegExp(String.raw`https://media\.licdn\.com/dms/image/[^"\s<>]*` + key + String.raw`[^"\s<>]*`));
+      if (m) p.imgUrl = m[0]; else console.warn('embed sans image', p.id, r.status);
+    } catch (e) { console.warn('embed', p.id, e.message); }
+  }
   if (!entry.img && p.imgUrl) {
     try {
       const r = await fetch(p.imgUrl);
