@@ -36,6 +36,19 @@ for (const p of posts) {
   byId.set(p.id, entry);
 }
 
+// Images dropped by hand in nouvelle-image/ go to the newest posts that still have none (oldest file first).
+import { readdirSync, renameSync, statSync } from 'node:fs';
+if (existsSync('nouvelle-image')) {
+  const files = readdirSync('nouvelle-image').filter(f => /\.(jpe?g|png|webp)$/i.test(f))
+    .sort((a, b) => statSync('nouvelle-image/' + a).mtimeMs - statSync('nouvelle-image/' + b).mtimeMs);
+  const waiting = [...byId.values()].filter(p => !p.img).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+  for (const f of files) {
+    const p = waiting.shift(); if (!p) break;
+    const file = `img/${safe(p.id)}${f.slice(f.lastIndexOf('.')).toLowerCase()}`;
+    renameSync('nouvelle-image/' + f, file); p.img = BASE + file; imgs++;
+  }
+}
+
 const out = [...byId.values()].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
 writeFileSync('actus.json', JSON.stringify(out, null, 1) + '\n');
 console.log(`posts reçus ${posts.length}, nouveaux ${added}, images ${imgs}, total ${out.length}`);
