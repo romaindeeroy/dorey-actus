@@ -13,8 +13,21 @@ mkdirSync('img', { recursive: true });
 const safe = id => String(id).replace(/[^0-9A-Za-z]+/g, '-').replace(/^-|-$/g, '');
 let added = 0, imgs = 0;
 
-for (const p of posts) {
-  if (!p || !p.id) continue;
+// Make may send our short names or LinkedIn's own field names (Transform to JSON keeps those).
+const pick = (o, ...ks) => { for (const k of ks) { const v = k.split('.').reduce((a, x) => a == null ? a : a[x], o); if (v != null && v !== '') return v; } return ''; };
+const toIso = v => typeof v === 'number' ? new Date(v).toISOString() : v;
+for (const q of posts) {
+  if (!q) continue;
+  const p = {
+    id: pick(q, 'id', 'Post ID', 'postId'),
+    text: pick(q, 'text', 'commentary', 'Post Text', 'postText'),
+    publishedAt: toIso(pick(q, 'publishedAt', 'Published at', 'createdAt')),
+    lifecycle: pick(q, 'lifecycle', 'lifecycleState', 'Lifecycle State'),
+    visibility: pick(q, 'visibility', 'Visibility'),
+    mediaId: pick(q, 'mediaId', 'content.media.id', 'Content.Media.ID', 'content.multiImage.images.0.id'),
+    imgUrl: pick(q, 'imgUrl'),
+  };
+  if (!p.id) continue;
   if (p.lifecycle && p.lifecycle !== 'PUBLISHED') continue;
   if (p.visibility && p.visibility !== 'PUBLIC') continue;
   const cur = byId.get(p.id);
