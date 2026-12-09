@@ -30,6 +30,9 @@ for (const q of posts) {
   if (!p.id) continue;
   if (p.lifecycle && p.lifecycle !== 'PUBLISHED') continue;
   if (p.visibility && p.visibility !== 'PUBLIC') continue;
+  // A hand-entered entry (activity id) published the same day is the same post: the LinkedIn one replaces it.
+  if (!byId.has(p.id)) { const day = String(p.publishedAt).slice(0, 10);
+    for (const [k, e] of byId) if (k.startsWith('urn:li:activity:') && String(e.date).slice(0, 10) === day) byId.delete(k); }
   const cur = byId.get(p.id);
   const entry = cur || { id: p.id, date: '', text: '', img: '' };
   if (!cur) { entry.date = p.publishedAt || p.date || ''; entry.text = p.text || ''; added++; }
