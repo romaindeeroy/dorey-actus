@@ -1,0 +1,21 @@
+name: Mise à jour des actualités
+on:
+  push:
+    paths: ['make/raw.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: actus
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node tools/merge.mjs
+      - run: |
+          git config user.name "dorey-actus-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add actus.json img
+          git diff --cached --quiet || (git commit -m "Actualités mises à jour depuis LinkedIn" && git push)
