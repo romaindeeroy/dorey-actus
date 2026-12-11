@@ -1,5 +1,6 @@
 // Merges the raw LinkedIn posts sent by Make (make/raw.json) into actus.json,
 // downloads each new post image into img/ (LinkedIn image links expire), keeps history.
+// Posts with several photos: the first is `img`, the others go to `imgs` (used by the Occasions gallery on the site).
 // Hand-written fields (tag, title, text already curated) on existing entries are never overwritten.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 
@@ -26,6 +27,8 @@ for (const q of posts) {
     visibility: pick(q, 'visibility', 'Visibility'),
     mediaId: pick(q, 'mediaId', 'content.media.id', 'Content.Media.ID', 'content.multiImage.images.0.id'),
     imgUrl: pick(q, 'imgUrl'),
+    // every picture of a multi-photo post (LinkedIn: content.multiImage.images[].id)
+    mediaIds: (() => { const a = pick(q, 'content.multiImage.images', 'Content.MultiImage.Images', 'mediaIds'); return Array.isArray(a) ? a.map(x => typeof x === 'string' ? x : (x.id || x.ID || '')).filter(Boolean) : []; })(),
   };
   if (!p.id) continue;
   if (p.lifecycle && p.lifecycle !== 'PUBLISHED') continue;
@@ -37,28 +40,37 @@ for (const q of posts) {
   const entry = cur || { id: p.id, date: '', text: '', img: '' };
   if (!cur) { entry.date = p.publishedAt || p.date || ''; entry.text = p.text || ''; added++; }
   else if (!cur.title && p.text) entry.text = p.text; // raw entries follow LinkedIn edits
-  // No image link from Make: read it from LinkedIn's official embed page of this public post,
-  // keeping only the picture whose key matches the post's media id (urn:li:image:KEY).
-  if (!entry.img && !p.imgUrl && p.mediaId) {
-    const key = String(p.mediaId).split(':').pop();
+  // No image link from Make: read the pictures from LinkedIn's official embed page of this public post,
+  // keeping only those whose key matches one of the post's media ids (urn:li:image:KEY), in the post's order.
+  const ids = p.mediaIds.length ? p.mediaIds : (p.mediaId ? [p.mediaId] : []);
+  const needMain = !entry.img && !p.imgUrl, needMore = ids.length > 1 && !entry.imgs;
+  let urls = [];
+  if ((needMain || needMore) && ids.length) {
     try {
       const r = await fetch('https://www.linkedin.com/embed/feed/update/' + p.id, { headers: { 'user-agent': 'Mozilla/5.0 (dorey-actus)' } });
-      const html = r.ok ? await r.text() : '';
-      const m = html.replace(/&amp;/g, '&').match(new RegExp(String.raw`https://media\.licdn\.com/dms/image/[^"\s<>]*` + key + String.raw`[^"\s<>]*`));
-      if (m) p.imgUrl = m[0]; else console.warn('embed sans image', p.id, r.status);
+      const html = r.ok ? (await r.text()).replace(/&amp;/g, '&') : '';
+      urls = ids.map(id => { const key = String(id).split(':').pop();
+        const m = html.match(new RegExp(String.raw`https://media\.licdn\.com/dms/image/[^"\s<>]*` + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + String.raw`[^"\s<>]*`)); return m ? m[0] : ''; });
+      if (!urls.some(Boolean)) console.warn('embed sans image', p.id, r.status);
     } catch (e) { console.warn('embed', p.id, e.message); }
   }
-  if (!entry.img && p.imgUrl) {
+  if (needMain && !p.imgUrl) p.imgUrl = urls[0] || '';
+  const save = async (url, n) => {
     try {
-      const r = await fetch(p.imgUrl);
-      if (r.ok) {
-        const type = r.headers.get('content-type') || '';
-        const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
-        const file = `img/${safe(p.id)}.${ext}`;
-        writeFileSync(file, Buffer.from(await r.arrayBuffer()));
-        entry.img = BASE + file; imgs++;
-      } else console.warn('image', p.id, r.status);
-    } catch (e) { console.warn('image', p.id, e.message); }
+      const r = await fetch(url);
+      if (!r.ok) { console.warn('image', p.id, r.status); return ''; }
+      const type = r.headers.get('content-type') || '';
+      const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
+      const file = `img/${safe(p.id)}${n ? '-' + (n + 1) : ''}.${ext}`;
+      writeFileSync(file, Buffer.from(await r.arrayBuffer())); imgs++;
+      return BASE + file;
+    } catch (e) { console.warn('image', p.id, e.message); return ''; }
+  };
+  if (!entry.img && p.imgUrl) entry.img = await save(p.imgUrl, 0);
+  if (needMore && urls.length > 1) {
+    const more = [];
+    for (let k = 1; k < urls.length; k++) if (urls[k]) { const u = await save(urls[k], k); if (u) more.push(u); }
+    if (more.length) entry.imgs = more;
   }
   byId.set(p.id, entry);
 }
