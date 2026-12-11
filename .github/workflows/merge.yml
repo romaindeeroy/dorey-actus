@@ -9,13 +9,19 @@ concurrency: actus
 jobs:
   merge:
     runs-on: ubuntu-latest
+    env:
+      HOOK: ${{ secrets.CF_DEPLOY_HOOK }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node tools/merge.mjs
-      - run: |
+      - id: save
+        run: |
           git config user.name "dorey-actus-bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A actus.json img nouvelle-image
-          git diff --cached --quiet || (git commit -m "Actualités mises à jour depuis LinkedIn" && git push)
+          if git diff --cached --quiet; then echo "changed=0" >> "$GITHUB_OUTPUT"; else git commit -m "Actualités mises à jour depuis LinkedIn" && git push && echo "changed=1" >> "$GITHUB_OUTPUT"; fi
+      # republish the site (Cloudflare Pages) so new used-machine ads reach the Occasions section
+      - if: steps.save.outputs.changed == '1' && env.HOOK != ''
+        run: curl -fsS -X POST "$HOOK" > /dev/null && echo "Publication du site relancée"
